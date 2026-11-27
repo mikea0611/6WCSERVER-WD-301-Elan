@@ -1,50 +1,226 @@
-// GET product dataset using fetch(). Serve the project via a local web server.
+
+/*
+=========================================
+ÉLAN PRODUCT DETAILS
+=========================================
+
+Retrieves dress information from the
+Express API connected to MongoDB Atlas.
+
+Preserves existing product navigation,
+size selection, availability checking,
+and rental bag functionality.
+*/
+
 async function loadProduct() {
   const status = document.getElementById("loadingMessage");
+  const details = document.getElementById("productDetails");
+  const bagMessage = document.getElementById("bagMessage");
+  const addButton = document.getElementById("addToBag");
+  const sizeSelect = document.getElementById("dressSize");
+
   try {
-    const response = await fetch("products.json", { method: "GET" });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    const products = await response.json();
-    const name = new URLSearchParams(window.location.search).get("name");
-    const product = products.find(item => item.name === name);
-    if (!product) { status.textContent = "Dress not found. Please return to the collection."; return; }
-    document.title = product.name + " | Élan";
-    document.getElementById("productImage").src = product.image;
-    document.getElementById("productImage").alt = product.name;
-    document.getElementById("productName").textContent = product.name;
-    document.getElementById("productPrice").textContent = "₱" + product.price.toLocaleString("en-PH") + " / " + product.rentalDays + " days";
-    document.getElementById("productDescription").textContent = product.description;
-    document.getElementById("productCategory").textContent = product.category || "Occasion Wear";
-    document.getElementById("productAvailability").textContent = product.availability || "Ask about availability";
-    const isAvailable = product.availability === "Available for Rental";
-    const addButton = document.getElementById("addToBag");
-    addButton.disabled = !isAvailable;
-    document.getElementById("productAvailability").classList.toggle("is-rented", !isAvailable);
-    if (!isAvailable) {
-      addButton.textContent = "Currently Rented";
-      document.getElementById("bagMessage").textContent = "This dress is currently rented and cannot be added to your Rental Bag.";
+    // Retrieve products from the Express API.
+    const response = await fetch("/api/products", {
+      method: "GET"
+    });
+
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status);
     }
-    const sizeSelect = document.getElementById("dressSize");
-    product.sizes.forEach(size => { const option = document.createElement("option"); option.value = size; option.textContent = size; sizeSelect.appendChild(option); });
+
+    const products = await response.json();
+
+    if (!Array.isArray(products)) {
+      throw new Error("Invalid product data received.");
+    }
+
+    // Identify the dress selected from the catalog.
+    const params = new URLSearchParams(
+      window.location.search
+    );
+
+    const selectedName = params.get("name");
+
+    const product = products.find(
+      item => item.name === selectedName
+    );
+
+    if (!product) {
+      status.textContent =
+        "Dress not found. Please return to the collection.";
+      return;
+    }
+
+    // Update page title.
+    document.title = product.name + " | ÉLAN";
+
+    // Display product information.
+    const productImage = document.getElementById(
+      "productImage"
+    );
+
+    productImage.src = product.image;
+    productImage.alt = product.name;
+
+    document.getElementById(
+      "productName"
+    ).textContent = product.name;
+
+    const price = Number(product.price) || 0;
+    const rentalDays = Number(product.rentalDays) || 4;
+
+    document.getElementById(
+      "productPrice"
+    ).textContent =
+      "₱" +
+      price.toLocaleString("en-PH") +
+      " / " +
+      rentalDays +
+      " days";
+
+    document.getElementById(
+      "productDescription"
+    ).textContent =
+      product.description || "No description available.";
+
+    document.getElementById(
+      "productCategory"
+    ).textContent =
+      product.category || "Occasion Wear";
+
+    const availability = document.getElementById(
+      "productAvailability"
+    );
+
+    availability.textContent =
+      product.availability || "Ask about availability";
+
+    // Check rental availability.
+    const isAvailable =
+      product.availability === "Available for Rental";
+
+    availability.classList.toggle(
+      "is-rented",
+      !isAvailable
+    );
+
+    addButton.disabled = !isAvailable;
+
+    addButton.textContent = isAvailable
+      ? "Add to Rental Bag"
+      : "Currently Rented";
+
+    if (!isAvailable) {
+      bagMessage.textContent =
+        "This dress is currently unavailable and cannot be added to your Rental Bag.";
+    }
+
+    // Populate available dress sizes.
+    sizeSelect.innerHTML = "";
+
+    const sizes = Array.isArray(product.sizes)
+      ? product.sizes
+      : [];
+
+    sizes.forEach(size => {
+      const option = document.createElement("option");
+
+      option.value = size;
+      option.textContent = size;
+
+      sizeSelect.appendChild(option);
+    });
+
+    if (sizes.length === 0) {
+      addButton.disabled = true;
+
+      if (isAvailable) {
+        bagMessage.textContent =
+          "No sizes are currently listed for this dress.";
+      }
+    }
+
+    // Update rental duration note.
+    const rentalNote = document.querySelector(
+      ".product-copy .small-note"
+    );
+
+    if (rentalNote) {
+      rentalNote.textContent =
+        "Rental duration: " + rentalDays + " days";
+    }
+
+    // Add selected dress to rental bag.
     addButton.addEventListener("click", () => {
-      if (!isAvailable) return;
-      let bag;
-      try { bag = JSON.parse(localStorage.getItem("elanBag")) || []; if (!Array.isArray(bag)) bag = []; }
-      catch { bag = []; }
-      // Compatible with the existing rental bag's name/price entries.
-      if (bag.some(item => item.name === product.name)) {
-        document.getElementById("bagMessage").textContent = "This dress is already in your Rental Bag. You can remove it there before adding it again.";
+      if (!isAvailable || !sizeSelect.value) {
         return;
       }
-      bag.push({ name: product.name, price: product.price, size: sizeSelect.value });
-      localStorage.setItem("elanBag", JSON.stringify(bag));
-      document.getElementById("bagMessage").textContent = product.name + " (" + sizeSelect.value + ") added to your Rental Bag!";
+
+      let bag = [];
+
+      try {
+        const savedBag = JSON.parse(
+          localStorage.getItem("elanBag")
+        );
+
+        if (Array.isArray(savedBag)) {
+          bag = savedBag;
+        }
+      } catch (error) {
+        console.warn(
+          "Could not read rental bag:",
+          error
+        );
+      }
+
+      // Prevent duplicate dress entries.
+      const alreadyAdded = bag.some(
+        item => item.name === product.name
+      );
+
+      if (alreadyAdded) {
+        bagMessage.textContent =
+          "This dress is already in your Rental Bag. " +
+          "You can remove it there before adding it again.";
+
+        return;
+      }
+
+      // Preserve the existing cart data structure.
+      bag.push({
+        name: product.name,
+        price: price,
+        size: sizeSelect.value
+      });
+
+      localStorage.setItem(
+        "elanBag",
+        JSON.stringify(bag)
+      );
+
+      bagMessage.textContent =
+        product.name +
+        " (" +
+        sizeSelect.value +
+        ") added to your Rental Bag!";
     });
+
+    // Display the completed product details.
     status.hidden = true;
-    document.getElementById("productDetails").hidden = false;
+    details.hidden = false;
+
   } catch (error) {
-    status.textContent = "Could not load dresses. Run this project through a local web server (not file://).";
-    console.error("Product GET failed:", error);
+    status.textContent =
+      "Could not load dress information. " +
+      "Please check the server connection and try again.";
+
+    console.error(
+      "Product API request failed:",
+      error
+    );
   }
 }
+
+// Load the selected dress.
 loadProduct();

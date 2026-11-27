@@ -6,6 +6,7 @@
 <title>Dresses | ÉLAN
 </title>
 <link rel="stylesheet" href="css/style.css">
+<style>[v-cloak] { display: none; }</style>
 </head>
 <body>
 
@@ -65,196 +66,38 @@
 <section class="dress-results-header">
 
             <span id="dressCount">
-                8 items
+                Loading dresses...
             </span>
 </section>
 
         <!-- ================= DRESS GRID ================= -->
-<section class="all-dress-grid" id="allDressGrid">
-
-            <!-- DRESS 1 -->
-<article
-                class="all-dress-card"
-                data-name="Seraphina Gown"
-                data-price="500"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress1.jpg"
-                        alt="Seraphina Gown"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Seraphina Gown
-                    </h3>
-<p>
-                        ₱500 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 2 -->
-<article
-                class="all-dress-card"
-                data-name="Celine Dress"
-                data-price="700"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress2.jpg"
-                        alt="Celine Dress"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Celine Dress
-                    </h3>
-<p>
-                        ₱700 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 3 -->
-<article
-                class="all-dress-card"
-                data-name="Aurora Gown"
-                data-price="500"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress3.jpg"
-                        alt="Aurora Gown"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Aurora Gown
-                    </h3>
-<p>
-                        ₱500 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 4 -->
-<article
-                class="all-dress-card"
-                data-name="Isla Dress"
-                data-price="800"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress4.jpg"
-                        alt="Isla Dress"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Isla Dress
-                    </h3>
-<p>
-                        ₱800 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 5 -->
-<article
-                class="all-dress-card"
-                data-name="Luna Gown"
-                data-price="900"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress5.jpg"
-                        alt="Luna Gown"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Luna Gown
-                    </h3>
-<p>
-                        ₱900 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 6 -->
-<article
-                class="all-dress-card"
-                data-name="Valentina Dress"
-                data-price="600"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress6.jpg"
-                        alt="Valentina Dress"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Valentina Dress
-                    </h3>
-<p>
-                        ₱600 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 7 -->
-<article
-                class="all-dress-card"
-                data-name="Noir Dress"
-                data-price="400"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress7.jpg"
-                        alt="Noir Dress"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Noir Dress
-                    </h3>
-<p>
-                        ₱400 / 4 days
-                    </p>
-</div>
-</article>
-
-            <!-- DRESS 8 -->
-<article
-                class="all-dress-card"
-                data-name="Elle Gown"
-                data-price="700"
-            >
-<div class="all-dress-image">
-
-                    <img
-                        src="assets/dress8.jpg"
-                        alt="Elle Gown"
-                    >
-</div>
-<div class="all-dress-info">
-<h3>
-                        Elle Gown
-                    </h3>
-<p>
-                        ₱700 / 4 days
-                    </p>
-</div>
-</article>
+<section class="all-dress-grid" id="allDressGrid" v-cloak>
+  <article
+    v-for="product in products"
+    :key="product.id || product._id || product.name"
+    class="all-dress-card"
+    :class="{ 'elan-rented-card': product.availability !== 'Available for Rental' }"
+    :data-name="product.name"
+    :data-price="product.price"
+    role="link"
+    tabindex="0"
+  >
+    <div class="all-dress-image">
+      <img :src="product.image" :alt="product.name">
+    </div>
+    <div class="all-dress-info">
+      <h3 v-text="product.name"></h3>
+      <p>₱{{ product.price }} / {{ product.rentalDays || 4 }} days</p>
+      <div class="elan-dress-meta">
+        <span class="elan-dress-category" v-text="product.category || 'Occasion Wear'"></span>
+        <span
+          class="elan-dress-availability"
+          :class="{ 'is-rented': product.availability !== 'Available for Rental' }"
+          v-text="product.availability || 'Ask about availability'"
+        ></span>
+      </div>
+    </div>
+  </article>
 </section>
 </main>
 
@@ -335,15 +178,40 @@
             Rent. Wear. Create more moments.
         </div>
 </footer>
-<script src="js/script.js">
-</script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 <script src="js/cart-link.js">
 </script>
 <script src="js/product-links.js">
 </script>
 <script src="js/catalog.js">
 </script>
-<script src="js/dress-metadata.js">
+
+<script>
+(() => {
+  const { createApp, nextTick } = Vue;
+  createApp({
+    data() {
+      return { products: [] };
+    },
+    async mounted() {
+      const status = document.getElementById('dressSearchStatus');
+      const count = document.getElementById('dressCount');
+      try {
+        const response = await fetch('/api/products');
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const products = await response.json();
+        if (!Array.isArray(products)) throw new Error('Invalid product response');
+        this.products = products;
+        await nextTick();
+        document.dispatchEvent(new Event('elan:catalog-rendered'));
+      } catch (error) {
+        console.error('Could not load ÉLAN products:', error);
+        if (count) count.textContent = '0 items';
+        if (status) status.textContent = 'Unable to load dresses. Please try refreshing the page.';
+      }
+    }
+  }).mount('#allDressGrid');
+})();
 </script>
 </body>
 </html>

@@ -1,389 +1,422 @@
 
-const form = document.getElementById('checkoutForm');
-const money = n => '₱' + n.toLocaleString('en-PH', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2
-});
+/*
+=========================================
+ÉLAN CHECKOUT
+=========================================
 
-const bag = (() => {
-  try {
-    const b = JSON.parse(localStorage.getItem('elanBag'));
-    return Array.isArray(b) ? b : [];
-  } catch {
-    return [];
-  }
-})();
+*/
 
-const productsEl = document.getElementById('checkoutItems');
-const errorEl = document.getElementById('formError');
+const form = document.getElementById("checkoutForm");
+const productsEl = document.getElementById("checkoutItems");
+const errorEl = document.getElementById("formError");
+
+const startInput = document.getElementById("startDate");
+const returnInput = document.getElementById("returnDate");
+const submitButton = form.querySelector(
+  'button[type="submit"]'
+);
+
+const money = amount =>
+  "₱" + Number(amount).toLocaleString("en-PH", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
 
 let products = [];
 let ready = false;
+let submitting = false;
 let subtotal = 0;
 let total = 0;
 
-const discountActive = localStorage.getItem('elanDiscount') === 'true';
+// =========================================
+// RENTAL BAG
+// =========================================
 
-const localDate = d => [
-  d.getFullYear(),
-  String(d.getMonth() + 1).padStart(2, '0'),
-  String(d.getDate()).padStart(2, '0')
-].join('-');
+function getBag() {
+  try {
+    const value = JSON.parse(
+      localStorage.getItem("elanBag")
+    );
 
-const today = localDate(new Date());
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
 
-document.getElementById('startDate').min = today;
-document.getElementById('returnDate').min = today;
-document.getElementById('returnDate').max = localDate(
-  new Date(
-    new Date().getFullYear(),
-    new Date().getMonth(),
-    new Date().getDate() + 3
-  )
-);
+// =========================================
+// DATE HELPERS
+// =========================================
 
-// Retrieve product data for the rental summary using HTTP GET.
-async function init() {
-  if (!bag.length) {
-    productsEl.textContent = 'Your bag is empty. Please add a dress first.';
-    form.querySelector('button[type=submit]').disabled = true;
+function localDate(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0")
+  ].join("-");
+}
+
+function getToday() {
+  return localDate(new Date());
+}
+
+function addDays(dateString, days) {
+  const [year, month, day] = dateString
+    .split("-")
+    .map(Number);
+
+  return localDate(
+    new Date(year, month - 1, day + days)
+  );
+}
+
+function rentalDuration(startDate, returnDate) {
+  const start = Date.parse(startDate + "T00:00:00Z");
+  const end = Date.parse(returnDate + "T00:00:00Z");
+
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return NaN;
   }
 
-  try {
-    const response = await fetch('/api/products', { method: 'GET' });
-    if (!response.ok) throw new Error('Products GET request failed');
-    products = await response.json();
-    if (!Array.isArray(products)) throw new Error('Invalid product dataset');
-    ready = true;
-  } catch (e) {
-    errorEl.textContent = 'Unable to retrieve products. Please refresh the page.';
-    form.querySelector('button[type=submit]').disabled = true;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+function updateRentalDates() {
+  const today = getToday();
+
+  startInput.min = today;
+  returnInput.min = startInput.value || today;
+
+  const baseDate = startInput.value || today;
+  returnInput.max = addDays(baseDate, 3);
+
+  if (
+    returnInput.value &&
+    (
+      returnInput.value < returnInput.min ||
+      returnInput.value > returnInput.max
+    )
+  ) {
+    returnInput.value = "";
+  }
+}
+
+startInput.addEventListener("change", () => {
+  updateRentalDates();
+
+  if (startInput.value && !returnInput.value) {
+    returnInput.value = startInput.value;
+  }
+
+  validateField(startInput);
+  validateField(returnInput);
+});
+
+updateRentalDates();
+
+// =========================================
+// INPUT RESTRICTIONS
+// =========================================
+
+const phoneInput = form.elements.phone;
+const postalInput = form.elements.postalCode;
+
+phoneInput.addEventListener("input", () => {
+  phoneInput.value = phoneInput.value
+    .replace(/\D/g, "")
+    .slice(0, 11);
+});
+
+postalInput.addEventListener("input", () => {
+  postalInput.value = postalInput.value
+    .replace(/\D/g, "")
+    .slice(0, 4);
+});
+
+// =========================================
+// PRODUCT AND RENTAL SUMMARY
+// =========================================
+
+async function init() {
+  const bag = getBag();
+
+  ready = false;
+  submitButton.disabled = true;
+  productsEl.replaceChildren();
+  errorEl.textContent = "";
+
+  if (!bag.length) {
+    productsEl.textContent =
+      "Your bag is empty. Please add a dress first.";
     return;
   }
 
-  if (!bag.length) return;
+  try {
+    const response = await fetch("/api/products", {
+      method: "GET"
+    });
 
-  // Display rental items using the products dataset
+    if (!response.ok) {
+      throw new Error("Unable to retrieve products.");
+    }
+
+    const data = await response.json();
+
+    if (!Array.isArray(data)) {
+      throw new Error("Invalid product information.");
+    }
+
+    products = data;
+
+  } catch (error) {
+    console.error("Checkout products error:", error);
+
+    errorEl.textContent =
+      "Unable to retrieve products. Please refresh the page.";
+
+    return;
+  }
+
+  subtotal = 0;
+
   for (const item of bag) {
-    const product = products.find(p => p.name === item.name);
+    const product = products.find(
+      product => product.name === item.name
+    );
 
     if (
       !product ||
-      product.availability !== 'Available for Rental' ||
+      product.availability !== "Available for Rental" ||
+      !Array.isArray(product.sizes) ||
       !product.sizes.includes(item.size)
     ) {
       errorEl.textContent =
-        'An item is unavailable or has an invalid size. Please update your rental bag.';
-      form.querySelector('button[type=submit]').disabled = true;
+        "A selected dress or size is unavailable. " +
+        "Please update your rental bag.";
+
       return;
     }
 
-    subtotal += Number(product.price);
+    const price = Number(product.price);
 
-    const row = document.createElement('div');
-    row.className = 'checkout-item';
+    if (!Number.isFinite(price) || price < 0) {
+      errorEl.textContent =
+        "A selected dress has an invalid price.";
 
-    const label = document.createElement('span');
+      return;
+    }
+
+    subtotal += price;
+
+    const row = document.createElement("div");
+    row.className = "checkout-item";
+
+    const label = document.createElement("span");
     label.textContent = product.name;
 
-    const size = document.createElement('small');
-    size.textContent = 'Size: ' + item.size;
+    const size = document.createElement("small");
+    size.textContent = "Size: " + item.size;
+
     label.appendChild(size);
 
-    const price = document.createElement('span');
-    price.textContent = money(Number(product.price));
+    const priceElement = document.createElement("span");
+    priceElement.textContent = money(price);
 
-    row.append(label, price);
+    row.append(label, priceElement);
     productsEl.appendChild(row);
   }
 
-  const discount = discountActive ? subtotal * 0.15 : 0;
-  total = subtotal - discount;
+  // The backend currently does not approve
+  // membership or first-rental discounts.
+  total = subtotal;
 
-  document.getElementById('checkoutSubtotal').textContent = money(subtotal);
+  document.getElementById(
+    "checkoutSubtotal"
+  ).textContent = money(subtotal);
 
-  document.getElementById('checkoutDiscountRow').hidden = !discountActive;
+  document.getElementById(
+    "checkoutDiscountRow"
+  ).hidden = true;
 
-  document.getElementById('checkoutDiscount').textContent =
-    '−' + money(discount);
+  document.getElementById(
+    "checkoutDiscount"
+  ).textContent = "";
 
-  document.getElementById('checkoutTotal').textContent = money(total);
+  document.getElementById(
+    "checkoutTotal"
+  ).textContent = money(total);
+
+  ready = true;
+  submitButton.disabled = false;
 }
 
-// Rental date handling
-document.getElementById('startDate').addEventListener('change', e => {
-  const start = e.target.value;
+// =========================================
+// FIELD VALIDATION
+// =========================================
 
-  if (!start) return;
-
-  const [y, m, d] = start.split('-').map(Number);
-  const latest = new Date(y, m - 1, d + 3);
-
-  const returnInput = document.getElementById('returnDate');
-
-  returnInput.min = start;
-  returnInput.max = localDate(latest);
-
-  if (
-    !returnInput.value ||
-    returnInput.value < start ||
-    returnInput.value > returnInput.max
-  ) {
-    returnInput.value = start;
-  }
-});
-
-// Restrict phone number input
-document.querySelector('[name=phone]').addEventListener('input', e => {
-  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 11);
-});
-
-// Restrict ZIP code input
-document.querySelector('[name=postalCode]').addEventListener('input', e => {
-  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
-});
-
-// Handle rental request submission
-form.addEventListener('submit', async e => {
-  e.preventDefault();
-
-  if (!ready || !bag.length) return;
-
-  errorEl.textContent = '';
-
-  if (!validateCheckout()) return;
-
-  const data = Object.fromEntries(new FormData(form));
-
-  const start = new Date(data.startDate + 'T12:00:00');
-  const end = new Date(data.returnDate + 'T12:00:00');
-
-  const days = Math.round((end - start) / 86400000) + 1;
-
-  if (days < 1 || days > 4 || data.startDate < today) {
-    errorEl.textContent =
-      'Please choose a rental period of 1 to 4 calendar days, starting today or later.';
-    return;
-  }
-
-  if (!/^09\d{9}$/.test(data.phone.trim())) {
-    errorEl.textContent =
-      'Enter a valid Philippine mobile number (09XXXXXXXXX).';
-    return;
-  }
-
-  if (!/^\d{4}$/.test(data.postalCode.trim())) {
-    errorEl.textContent =
-      'Enter a valid 4-digit Philippine ZIP code.';
-    return;
-  }
-
-  let ref;
-
-  const order = {
-    reference: ref,
-    customer: {
-      name: data.name.trim(),
-      email: data.email.trim(),
-      phone: data.phone.trim(),
-      address: {
-        street: data.street.trim(),
-        barangay: data.barangay.trim(),
-        city: data.city.trim(),
-        province: data.province.trim(),
-        postalCode: data.postalCode.trim()
-      }
-    },
-    rental: {
-      startDate: data.startDate,
-      returnDate: data.returnDate
-    },
-    paymentMethod: data.payment,
-    items: bag.map(item => ({
-      name: item.name,
-      size: item.size
-    })),
-    total,
-    createdAt: new Date().toISOString(),
-    status: 'Saved locally — not submitted'
-  };
-
-  try {
-    const response = await fetch('/api/orders', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({customer:order.customer,rental:order.rental,paymentMethod:order.paymentMethod,items:order.items,memberDiscount:discountActive})
-    });
-    const saved=await response.json();
-    if(!response.ok)throw Error(saved.error||'Unable to save rental request.');
-    ref=saved.reference;
-    total=saved.total;
-    localStorage.removeItem('elanBag');
-  } catch(error) {
-    errorEl.textContent=error.message||'Unable to save your rental request. Please try again.';
-    return;
-  }
-
-  document.getElementById('reference').textContent = ref;
-
-  document.getElementById('confirmationDetails').textContent =
-    'Rental: ' + data.startDate +
-    ' to ' + data.returnDate +
-    ' · Total: ' + money(total) +
-    ' · Payment: ' + data.payment;
-
-  document.querySelector('.checkout-grid').hidden = true;
-  document.querySelector('.checkout-sub').hidden = true;
-  document.querySelector('.checkout-back').hidden = true;
-
-  const confirmation = document.getElementById('confirmation');
-
-  confirmation.hidden = false;
-  confirmation.focus();
-
-  window.scrollTo(0, 0);
-});
-
-// Friendly field-level validation
 const validationMessages = {
-  name: 'Please enter your full name.',
-  email: 'Please enter a valid email address (example: name@example.com).',
-  phone: 'Please enter a valid 11-digit Philippine mobile number starting with 09.',
-  street: 'Please enter your house/unit number and street address.',
-  barangay: 'Please enter your barangay.',
-  city: 'Please enter your city or municipality.',
-  province: 'Please enter your province.',
-  postalCode: 'Please enter a valid 4-digit Philippine ZIP code.',
-  startDate: 'Please choose a rental start date (today or later).',
-  returnDate: 'Please choose a return date within 1 to 4 days of the rental start.',
-  payment: 'Please select a payment method.'
+  name: "Please enter your full name.",
+  email: "Please enter a valid email address.",
+  phone:
+    "Please enter an 11-digit Philippine mobile number starting with 09.",
+  street:
+    "Please enter your house/unit number and street address.",
+  barangay: "Please enter your barangay.",
+  city: "Please enter your city or municipality.",
+  province: "Please enter your province.",
+  postalCode:
+    "Please enter a valid 4-digit Philippine ZIP code.",
+  startDate:
+    "Please choose a rental start date, today or later.",
+  returnDate:
+    "Please choose a return date within 1 to 4 calendar days.",
+  payment: "Please select a payment method."
 };
 
 function getMessage(input) {
-  if (input.validity.valueMissing) {
-    return input.name === 'payment'
-      ? validationMessages.payment
-      : 'This field is required.';
+  const value = input.value.trim();
+
+  if (input.validity.valueMissing || !value) {
+    return validationMessages[input.name] ||
+      "This field is required.";
   }
 
   if (
-    input.name === 'email' &&
-    (
-      input.validity.typeMismatch ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.value.trim())
-    )
+    input.name === "email" &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
   ) {
     return validationMessages.email;
   }
 
   if (
-    input.name === 'phone' &&
-    !/^09\d{9}$/.test(input.value.trim())
+    input.name === "phone" &&
+    !/^09\d{9}$/.test(value)
   ) {
     return validationMessages.phone;
   }
 
   if (
-    input.name === 'postalCode' &&
-    !/^\d{4}$/.test(input.value.trim())
+    input.name === "postalCode" &&
+    !/^\d{4}$/.test(value)
   ) {
     return validationMessages.postalCode;
   }
 
   if (
-    input.validity.patternMismatch ||
-    input.validity.tooShort ||
-    input.validity.tooLong
+    input.name === "startDate" &&
+    value < getToday()
   ) {
-    return validationMessages[input.name] || 'Please check this value.';
-  }
-
-  if (input.name === 'startDate' && input.value < today) {
     return validationMessages.startDate;
   }
 
-  if (input.name === 'returnDate') {
-    const start = form.elements.startDate.value;
+  if (input.name === "returnDate") {
+    const start = startInput.value;
 
-    if (start && input.value) {
-      const days = Math.round(
-        (
-          new Date(input.value + 'T12:00:00') -
-          new Date(start + 'T12:00:00')
-        ) / 86400000
-      ) + 1;
+    if (!start) {
+      return validationMessages.startDate;
+    }
 
-      if (days < 1 || days > 4) {
-        return validationMessages.returnDate;
-      }
+    const days = rentalDuration(start, value);
+
+    if (
+      !Number.isFinite(days) ||
+      days < 1 ||
+      days > 4
+    ) {
+      return validationMessages.returnDate;
     }
   }
 
-  if (!input.validity.valid) {
+  if (
+    input.validity.patternMismatch ||
+    input.validity.typeMismatch ||
+    input.validity.tooShort ||
+    input.validity.tooLong ||
+    input.validity.rangeUnderflow ||
+    input.validity.rangeOverflow ||
+    !input.validity.valid
+  ) {
     return validationMessages[input.name] ||
-      'Please enter valid information.';
+      "Please check this value.";
   }
 
-  return '';
+  return "";
 }
 
 function validateField(input) {
-  const label = input.closest('label');
-
-  if (!label || input.type === 'radio') {
-    return !getMessage(input);
-  }
-
-  let message = label.querySelector('.field-warning');
-
-  if (!message) {
-    message = document.createElement('small');
-    message.className = 'field-warning';
-    message.setAttribute('role', 'alert');
-    label.appendChild(message);
-  }
-
   const error = getMessage(input);
 
-  message.textContent = error;
+  const label = input.closest("label");
 
-  input.classList.toggle('input-invalid', Boolean(error));
+  if (!label) {
+    return !error;
+  }
 
-  input.setAttribute('aria-invalid', error ? 'true' : 'false');
+  let warning = label.querySelector(".field-warning");
+
+  if (!warning) {
+    warning = document.createElement("small");
+    warning.className = "field-warning";
+    warning.setAttribute("role", "alert");
+    label.appendChild(warning);
+  }
+
+  warning.textContent = error;
+
+  input.classList.toggle(
+    "input-invalid",
+    Boolean(error)
+  );
+
+  input.setAttribute(
+    "aria-invalid",
+    error ? "true" : "false"
+  );
 
   return !error;
 }
 
-form.querySelectorAll('input:not([type=radio])').forEach(input => {
-  input.addEventListener('blur', () => validateField(input));
+form.querySelectorAll(
+  'input:not([type="radio"])'
+).forEach(input => {
+  input.addEventListener("blur", () => {
+    validateField(input);
+  });
 
-  input.addEventListener('input', () => {
-    if (input.classList.contains('input-invalid')) {
+  input.addEventListener("input", () => {
+    if (input.classList.contains("input-invalid")) {
       validateField(input);
     }
   });
 
-  input.addEventListener('change', () => validateField(input));
+  input.addEventListener("change", () => {
+    validateField(input);
+  });
 });
 
 function validateCheckout() {
   let firstInvalid = null;
 
-  form.querySelectorAll('input:not([type=radio])').forEach(input => {
+  form.querySelectorAll(
+    'input:not([type="radio"])'
+  ).forEach(input => {
     if (!validateField(input) && !firstInvalid) {
       firstInvalid = input;
     }
   });
 
-  const payment = form.querySelector('input[name=payment]:checked');
+  const payment = form.querySelector(
+    'input[name="payment"]:checked'
+  );
 
   if (!payment) {
     errorEl.textContent = validationMessages.payment;
 
     if (!firstInvalid) {
-      firstInvalid = form.querySelector('input[name=payment]');
+      firstInvalid = form.querySelector(
+        'input[name="payment"]'
+      );
     }
-  } else {
-    errorEl.textContent = '';
   }
 
   if (firstInvalid) {
@@ -394,5 +427,180 @@ function validateCheckout() {
   return true;
 }
 
-// Initialize checkout
+// =========================================
+// SUBMIT RENTAL REQUEST
+// =========================================
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  if (!ready || submitting) {
+    return;
+  }
+
+  errorEl.textContent = "";
+
+  if (!validateCheckout()) {
+    return;
+  }
+
+  const bag = getBag();
+
+  if (!bag.length) {
+    errorEl.textContent =
+      "Your rental bag is empty.";
+
+    return;
+  }
+
+  const data = Object.fromEntries(
+    new FormData(form)
+  );
+
+  const days = rentalDuration(
+    data.startDate,
+    data.returnDate
+  );
+
+  if (
+    !Number.isFinite(days) ||
+    days < 1 ||
+    days > 4 ||
+    data.startDate < getToday()
+  ) {
+    errorEl.textContent =
+      "Please select a rental period of 1 to 4 " +
+      "calendar days, starting today or later.";
+
+    return;
+  }
+
+  const order = {
+    customer: {
+      name: data.name.trim(),
+      email: data.email.trim(),
+      phone: data.phone.trim(),
+
+      address: {
+        street: data.street.trim(),
+        barangay: data.barangay.trim(),
+        city: data.city.trim(),
+        province: data.province.trim(),
+        postalCode: data.postalCode.trim()
+      }
+    },
+
+    rental: {
+      startDate: data.startDate,
+      returnDate: data.returnDate
+    },
+
+    paymentMethod: data.payment,
+
+    items: bag.map(item => ({
+      name: item.name,
+      size: item.size
+    }))
+  };
+
+  submitting = true;
+  submitButton.disabled = true;
+  submitButton.textContent = "Submitting Request...";
+
+  try {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json"
+      },
+
+      body: JSON.stringify(order)
+    });
+
+    const saved = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        saved.error ||
+        "Unable to save your rental request."
+      );
+    }
+
+    if (
+      !saved.reference ||
+      !Number.isFinite(Number(saved.total))
+    ) {
+      throw new Error(
+        "The server returned an incomplete confirmation."
+      );
+    }
+
+    // The order was accepted by the backend.
+    const reference = saved.reference;
+    const confirmedTotal = Number(saved.total);
+
+    localStorage.removeItem("elanBag");
+
+    document.getElementById(
+      "reference"
+    ).textContent = reference;
+
+    document.getElementById(
+      "confirmationDetails"
+    ).textContent =
+      "Rental: " +
+      data.startDate +
+      " to " +
+      data.returnDate +
+      " · Total: " +
+      money(confirmedTotal) +
+      " · Payment: " +
+      data.payment;
+
+    document.querySelector(
+      ".checkout-grid"
+    ).hidden = true;
+
+    document.querySelector(
+      ".checkout-sub"
+    ).hidden = true;
+
+    document.querySelector(
+      ".checkout-back"
+    ).hidden = true;
+
+    const confirmation = document.getElementById(
+      "confirmation"
+    );
+
+    confirmation.hidden = false;
+    confirmation.focus();
+
+    window.scrollTo(0, 0);
+
+    ready = false;
+
+  } catch (error) {
+    console.error("Checkout submission error:", error);
+
+    errorEl.textContent =
+      error.message ||
+      "Unable to submit your rental request. Please try again.";
+
+    // A network error does not always mean the
+    // server failed to save the request.
+    // Check MongoDB before retrying if uncertain.
+
+    submitting = false;
+    submitButton.disabled = false;
+    submitButton.textContent =
+      "Place Rental Request →";
+  }
+});
+
+// =========================================
+// INITIALIZE CHECKOUT
+// =========================================
+
 init();

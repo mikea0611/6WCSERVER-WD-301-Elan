@@ -1,17 +1,97 @@
-// Step 1: Open a dedicated product page from any dress card.
-// Capture phase prevents the old prompt-based click handler on the home page.
-document.querySelectorAll(".dress-card, .all-dress-card").forEach((card) => {
-  card.setAttribute("role", "link");
-  card.setAttribute("tabindex", "0");
-  card.style.cursor = "pointer";
-  function openProduct(event) {
-    if (event.target.closest(".elan-favorite-button")) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    window.location.href = "product.html?name=" + encodeURIComponent(card.dataset.name);
+(() => {
+  function getDressCard(target) {
+    if (!(target instanceof Element)) {
+      return null;
+    }
+
+    return target.closest(
+      ".dress-card, .all-dress-card"
+    );
   }
-  card.addEventListener("click", openProduct, true);
-  card.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") openProduct(event);
-  });
-});
+
+  function openProduct(card) {
+    const name = card.dataset.name;
+
+    if (!name) {
+      console.warn("Product name is missing.");
+      return;
+    }
+
+    window.location.href =
+      "product.html?name=" +
+      encodeURIComponent(name);
+  }
+
+  // Support clicking dress cards.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const card = getDressCard(event.target);
+
+      if (!card) return;
+
+      // Do not navigate when clicking favorites
+      // or another interactive control.
+      if (
+        event.target.closest(
+          ".elan-favorite-button, button, a, input, select"
+        )
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      openProduct(card);
+    },
+    true
+  );
+
+  // Support keyboard navigation.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        event.key !== "Enter" &&
+        event.key !== " "
+      ) {
+        return;
+      }
+
+      const card = getDressCard(event.target);
+
+      if (!card || event.target !== card) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      openProduct(card);
+    },
+    true
+  );
+
+  // Make dynamically generated cards accessible.
+  function prepareCards(root = document) {
+    root.querySelectorAll(
+      ".dress-card, .all-dress-card"
+    ).forEach((card) => {
+      card.setAttribute("role", "link");
+      card.setAttribute("tabindex", "0");
+      card.style.cursor = "pointer";
+    });
+  }
+
+  // Existing HTML cards.
+  prepareCards();
+
+  // Vue can dispatch this event after rendering.
+  document.addEventListener(
+    "elan:catalog-rendered",
+    () => {
+      prepareCards();
+    }
+  );
+})();
